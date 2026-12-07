@@ -320,23 +320,35 @@
             });
         }
 
-        async function registerTechWithCode() {
-            const code = prompt("กรุณากรอกรหัสประจำวัน (ขอรับรหัสได้จากอาจารย์หัวหน้าฝ่ายช่าง):");
-            if (!code) return;
+       async function registerTechWithCode() {
+    const rawCode = prompt("กรุณากรอกรหัสประจำวัน (ขอรับรหัสได้จากอาจารย์หัวหน้าฝ่ายช่าง):");
+    if (!rawCode) return;
+    const code = rawCode.trim();
 
-            try {
-            const res = await fetch(`${GAS_URL}?action=register_tech&line_user_id=${currentUserId}&secret_code=${encodeURIComponent(code)}`);
-            const result = await res.json();
-            if(result.status === "success") {
+    const uid = (typeof userProfile !== "undefined" && userProfile && userProfile.userId)
+        ? userProfile.userId
+        : "";
+
+    if (!uid) {
+        alert("ไม่พบข้อมูลผู้ใช้ LINE กรุณาเปิดผ่านแอป LINE อีกครั้ง");
+        return;
+    }
+
+    try {
+        const url = `${GAS_URL}?action=register_tech&line_user_id=${encodeURIComponent(uid)}&secret_code=${encodeURIComponent(code)}`;
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.status === "success") {
             alert("🎉 " + result.message);
-            location.reload(); // รีเฟรชเข้าหน้าช่างทันที
-            } else {
+            location.reload();
+        } else {
             alert("❌ " + result.message);
-            }
-           } catch (err) {
-            alert("เชื่อมต่อระบบไม่สำเร็จ: " + err.message);
-            }
         }
+    } catch (err) {
+        alert("เชื่อมต่อระบบไม่สำเร็จ: " + err.message);
+    }
+}
         
         async function resignTech() {
             if(!confirm("ต้องการออกจากตำแหน่งช่างใช่หรือไม่?")) return;
