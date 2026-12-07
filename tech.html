@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบจัดการงานช่าง - AIU</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+</head>
+<body class="bg-gray-50 font-sans">
+
+    <!-- Loading Screen -->
+    <div id="loading" class="flex flex-col items-center justify-center min-h-screen">
+        <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-amber-600 mb-4"></div>
+        <p class="text-gray-600">กำลังตรวจสอบสิทธิ์ฝ่ายช่าง...</p>
+    </div>
+
+    <!-- Main Container -->
+    <div id="app" class="hidden max-w-md mx-auto min-h-screen bg-white shadow-lg flex flex-col">
+        
+        <!-- Header (เปลี่ยนโทนสีให้แยกชัดเจนว่าเป็นหน้าช่าง) -->
+        <header class="bg-slate-800 text-white p-4 flex justify-between items-center">
+            <div>
+                <h1 class="font-bold text-lg">ระบบจัดการงานช่าง</h1>
+                <p class="text-xs text-slate-300" id="userName">กำลังโหลด...</p>
+            </div>
+            <span class="px-2.5 py-1 text-xs rounded-full bg-amber-500 text-slate-900 font-bold">ช่างซ่อมบำรุง</span>
+        </header>
+
+        <!-- Content Area -->
+        <main class="flex-1 p-4 overflow-y-auto pb-12 space-y-4">
+            <div class="flex justify-between items-center">
+                <h3 class="font-bold text-gray-800 text-lg">รายการแจ้งซ่อมทั้งหมด</h3>
+                <button onclick="loadTechRepairs()" class="text-xs text-blue-600 underline">รีเฟรชข้อมูล</button>
+            </div>
+
+            <div id="techRepairList" class="space-y-3"></div>
+
+            <!-- ปุ่มออกจากตำแหน่งช่าง (แสดงเฉพาะหน้าช่าง) -->
+            <div class="mt-8 text-center border-t pt-4">
+                <button onclick="resignTech()" class="px-4 py-2 bg-red-100 text-red-600 rounded-lg text-sm font-medium hover:bg-red-200">
+                    🚪 ออกจากตำแหน่งช่าง (กลับสู่โหมดผู้ใช้ทั่วไป)
+                </button>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        const GAS_URL = "https://script.google.com/macros/s/AKfycbyR10zUPVTe9lgjQYIjMYVBvZ0xgOjPJK4A7I6U92qGt6wbFeumKXHt2xF3-OIyjAvoDA/exec";
+        const LIFF_ID = "2012678739-nEzatKuH";
+        const USER_PAGE = "aiu-repair.html"; // ชื่อไฟล์หน้าผู้ใช้ทั่วไป (ถ้าเปลี่ยนเป็น index.html ให้แก้ตรงนี้ด้วย)
+
+        let userProfile = {};
+
+        window.onload = async function() {
+            try {
+                await liff.init({ liffId: LIFF_ID });
+                if (!liff.isLoggedIn()) {
+                    liff.login();
+                    return;
+                }
+                userProfile = await liff.getProfile();
+                await initTechPage();
+            } catch (error) {
+                alert("LIFF Initialization failed: " + error);
+            }
+        };
+
+        async function initTechPage() {
+            try {
+                const response = await fetch(GAS_URL, {
+                    method: "POST",
+                    body: JSON.stringify({
+                        action: "check_user",
+                        line_user_id: userProfile.userId,
+                        display_name: userProfile.displayName
+                    })
+                });
+                const result = await response.json();
+                if (result.status === "success") {
+                    const userData = result.data;
+
+                    // ป้องกันผู้ใช้ทั่วไปแอบเข้าหน้าช่างโดยตรง
+                    if (userData.role !== "tech") {
+                        alert("คุณยังไม่ได้ลงทะเบียนเป็นช่าง ระบบจะพากลับไปยังหน้าแจ้งซ่อมทั่วไป");
+                        window.location.href = USER_PAGE;
+                        return;
+                    }
+
+                    document.getElementById("userName").innerText = userData.display_name;
+                    document.getElementById("loading").classList.add("hidden");
+                    document.getElementById("app").classList.remove("hidden");
+                    loadTechRepairs();
+                }
+            } catch (error) {
+                console.error(error);
+                alert("ไม่สามารถเชื่อมต่อกับระบบฐานข้อมูลได้");
+            }
+        }
+
+        async function loadTechRepairs() {
+            try {
+                const res = await fetch(`${GAS_URL}?action=get_repairs&line_user_id=${userProfile.userId}&role=tech`);
+                const json = await res.json();
+                const listDiv = document.getElementById("techRepairList");
+                listDiv.innerHTML = "";
+
+                if (json.data.length === 0) {
+                    listDiv.innerHTML = `<p class="text-gray-500 text-sm text-center py-4">ไม่มีรายการแจ้งซ่อมในระบบ</p>`;
+                    return;
+                }
+
+                json.data.forEach(item => {
+                    listDiv.innerHTML += renderTechCard(item);
+                });
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function updateStatus(repairId, newStatus) {
+            const payload = {
+                action: "update_status",
+                repair_id: repairId,
+                status: newStatus,
+                tech_line_id: userProfile.userId,
+                tech_name: userProfile.displayName
+            };
+
+            try {
+                const response = await fetch(GAS_URL, {
+                    method: "POST",
+                    body: JSON.stringify(payload)
+                });
+                const result = await response.json();
+                if (result.status === "success") {
+                    alert("อัปเดตสถานะสำเร็จ!");
+                    loadTechRepairs();
+                } else {
+                    alert("อัปเดตไม่สำเร็จ");
+                }
+            } catch (err) {
+                alert("เกิดข้อผิดพลาดในการเชื่อมต่อ");
+            }
+        }
+
+        function renderTechCard(item) {
+            let statusBadge = "";
+            let actionButton = "";
+
+            if (item.status === 'pending') {
+                statusBadge = `<span class="px-2 py-0.5 text-xs bg-yellow-100 text-yellow-800 rounded-full font-medium">รอรับเรื่อง</span>`;
+                actionButton = `<button onclick="updateStatus(${item.id}, 'in_progress')" class="mt-2 w-full bg-amber-500 text-white text-xs py-1.5 rounded font-medium hover:bg-amber-600">รับงานซ่อมนี้</button>`;
+            } else if (item.status === 'in_progress') {
+                statusBadge = `<span class="px-2 py-0.5 text-xs bg-blue-100 text-blue-800 rounded-full font-medium">กำลังดำเนินการ</span>`;
+                actionButton = `<button onclick="updateStatus(${item.id}, 'completed')" class="mt-2 w-full bg-green-600 text-white text-xs py-1.5 rounded font-medium hover:bg-green-700">1-คลิกยืนยันซ่อมเสร็จ</button>`;
+            } else {
+                statusBadge = `<span class="px-2 py-0.5 text-xs bg-green-100 text-green-800 rounded-full font-medium">ซ่อมเสร็จสิ้น</span>`;
+            }
+
+            return `
+                <div class="bg-white border border-gray-200 rounded-xl p-3 shadow-sm space-y-2 text-sm">
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <span class="font-bold text-gray-800">📍 ${item.location_building} (${item.location_room})</span>
+                            <p class="text-xs text-gray-500">ผู้แจ้ง: ${item.reporter_name || 'ไม่ระบุ'}</p>
+                        </div>
+                        ${statusBadge}
+                    </div>
+                    <p class="text-gray-600 bg-gray-50 p-2 rounded text-xs"><b>อาการ:</b> ${item.issue_detail}</p>
+                    ${item.image_before_url ? `<a href="${item.image_before_url}" target="_blank" class="text-blue-600 text-xs underline block">ดูรูปภาพก่อนซ่อม</a>` : ''}
+                    ${item.tech_name ? `<p class="text-xs text-gray-500">ช่างผู้ดูแล: ${item.tech_name}</p>` : ''}
+                    ${actionButton}
+                </div>
+            `;
+        }
+
+        async function resignTech() {
+            if (!userProfile || !userProfile.userId) {
+                alert("ไม่พบข้อมูลผู้ใช้ LINE กรุณาเปิดผ่านแอป LINE อีกครั้ง");
+                return;
+            }
+
+            if (!confirm("ยืนยันออกจากตำแหน่งช่างและกลับสู่โหมดผู้ใช้ทั่วไป?")) return;
+
+            try {
+                const url = `${GAS_URL}?action=resign_tech&line_user_id=${encodeURIComponent(userProfile.userId)}`;
+                const res = await fetch(url);
+                const result = await res.json();
+
+                if (result.status === "success") {
+                    alert("✅ " + result.message);
+                    window.location.href = USER_PAGE; // เด้งกลับไปหน้าผู้ใช้ทันที
+                } else {
+                    alert("❌ " + result.message);
+                }
+            } catch (err) {
+                alert("เชื่อมต่อระบบไม่สำเร็จ: " + err.message);
+            }
+        }
+    </script>
+</body>
+</html>
