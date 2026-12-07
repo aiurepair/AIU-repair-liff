@@ -351,14 +351,32 @@
 }
         
         async function resignTech() {
-            if(!confirm("ต้องการออกจากตำแหน่งช่างใช่หรือไม่?")) return;
-            const res = await fetch(`${GAS_URL}?action=update_role&line_user_id=${currentUserId}&role=user`);
-            const result = await res.json();
-            if(result.status === "success") {
-            alert("ออกจากตำแหน่งเรียบร้อย");
+    const uid = (typeof userProfile !== "undefined" && userProfile && userProfile.userId)
+        ? userProfile.userId
+        : "";
+
+    if (!uid) {
+        alert("ไม่พบข้อมูลผู้ใช้ LINE กรุณาเปิดผ่านแอป LINE อีกครั้ง");
+        return;
+    }
+
+    if (!confirm("ยืนยันออกจากตำแหน่งช่างและกลับสู่โหมดผู้ใช้ทั่วไป?")) return;
+
+    try {
+        const url = `${GAS_URL}?action=resign_tech&line_user_id=${encodeURIComponent(uid)}`;
+        const res = await fetch(url);
+        const result = await res.json();
+
+        if (result.status === "success") {
+            alert("✅ " + result.message);
             location.reload();
-            }
+        } else {
+            alert("❌ " + result.message);
         }
+    } catch (err) {
+        alert("เชื่อมต่อระบบไม่สำเร็จ: " + err.message);
+    }
+}
 
     </script>
 </body>
